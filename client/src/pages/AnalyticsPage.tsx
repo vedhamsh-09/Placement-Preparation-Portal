@@ -1,0 +1,28 @@
+import { Button } from "@/components/ui/button";
+import { EmptyState, ErrorState, LoadingState, MetricCard, PageHeading, Panel } from "@/components/PortalParts";
+import { trpc } from "@/lib/trpc";
+import { Activity, ArrowRight, BrainCircuit, Check, Clock3, GraduationCap, Target } from "lucide-react";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { useLocation } from "wouter";
+
+export default function AnalyticsPage() {
+  const data = trpc.portal.analytics.useQuery();
+  const overview = trpc.portal.overview.useQuery();
+  const history = trpc.portal.practice.history.useQuery();
+  const [, setLocation] = useLocation();
+  if (data.isLoading || overview.isLoading || history.isLoading) return <LoadingState label="Gathering your activity" />;
+  if (data.error || overview.error || history.error) return <ErrorState message="Your analytics could not be loaded." onRetry={() => { void data.refetch(); void overview.refetch(); void history.refetch(); }} />;
+  const attempts = history.data ?? [];
+  const byTopic = new Map<string, { correct: number; total: number }>();
+  for (const item of attempts) { const current = byTopic.get(item.question.topic) ?? { correct: 0, total: 0 }; current.total += 1; if (item.attempt.isCorrect) current.correct += 1; byTopic.set(item.question.topic, current); }
+  const weakTopics = [...byTopic.entries()].map(([topic, scores]) => ({ topic, ...scores, accuracy: Math.round(scores.correct / scores.total * 100) })).filter((item) => item.total >= 2 && item.accuracy < 70).sort((a, b) => a.accuracy - b.accuracy);
+  const chartData = (data.data?.activity ?? []).map((item) => ({ ...item, day: new Intl.DateTimeFormat("en", { day: "numeric", month: "short" }).format(new Date(`${item.date}T12:00:00Z`)) }));
+  return <div className="page-stack">
+    <PageHeading eyebrow="PROGRESS ANALYTICS" title={<>Notice what’s <em>working.</em></>} description="A clear view of the learning time and practice you have actually recorded." action={<div className="count-chip">LAST 30 DAYS · PERSONAL DATA</div>} />
+    <div className="metric-grid analytics-metrics"><MetricCard label="LEARNING TIME" value={overview.data!.totalStudyHours} unit="h" detail="Total recorded time" icon={Clock3} /><MetricCard label="PRACTICE ATTEMPTS" value={overview.data!.problemsSolved} detail={overview.data!.practiceAccuracy === null ? "Accuracy appears after your first answer" : `${overview.data!.practiceAccuracy}% correct overall`} icon={Target} accent="violet" /><MetricCard label="ROADMAP PHASES" value={overview.data!.completedPhases} detail="Phases you marked complete" icon={Check} accent="blue" /><MetricCard label="RESOURCES FINISHED" value={overview.data!.completedResources} detail="Marked complete in your library" icon={BrainCircuit} accent="green" /><MetricCard label="COURSES ENROLLED" value={overview.data!.coursesEnrolled} detail={`${overview.data!.coursesCompleted} completed · ${overview.data!.lessonsCompleted} lessons done`} icon={GraduationCap} accent="violet" /></div>
+    <Panel title="Your learning activity" aside={<span className="panel-meta">RECORDED MINUTES · LAST 30 DAYS</span>} className="analytics-chart-panel">
+      {chartData.some((item) => item.minutes > 0) ? <div className="activity-chart activity-chart-tall"><ResponsiveContainer width="100%" height={280}><BarChart data={chartData} margin={{ top: 10, right: 8, left: -12, bottom: 2 }}><CartesianGrid stroke="rgba(255,255,255,.06)" vertical={false} /><XAxis dataKey="day" axisLine={false} tickLine={false} interval="preserveStartEnd" tick={{ fill: "#878996", fontSize: 11 }} /><YAxis axisLine={false} tickLine={false} tick={{ fill: "#878996", fontSize: 11 }} /><Tooltip contentStyle={{ background: "#171820", border: "1px solid rgba(255,255,255,.1)", borderRadius: 12, color: "#f4f3f8" }} formatter={(value) => [`${value} min`, "Study time"]} /><Bar dataKey="minutes" fill="#ed426b" radius={[5, 5, 1, 1]} maxBarSize={28} /></BarChart></ResponsiveContainer></div> : <EmptyState icon={Activity} title="No learning time recorded yet" detail="Log a study session on your dashboard. This chart only uses activity saved to your account." action={<Button variant="outline" onClick={() => setLocation("/dashboard")}>Log a session <ArrowRight size={14} /></Button>} />}
+    </Panel>
+    <div className="analytics-lower-grid"><Panel title="Topics to revisit" aside={<span className="panel-meta">BASED ON YOUR ANSWERS</span>}>{weakTopics.length ? <div className="weak-topic-list">{weakTopics.map((item) => <div className="weak-topic-row" key={item.topic}><span className="weak-topic-icon"><BrainCircuit size={15} /></span><span><strong>{item.topic}</strong><small>{item.correct} correct of {item.total} attempts · needs at least 2 attempts to flag</small></span><b>{item.accuracy}%</b></div>)}</div> : <EmptyState icon={Target} title={attempts.length < 2 ? "Keep practicing to reveal patterns" : "No repeated weak area yet"} detail={attempts.length < 2 ? "A topic is only flagged after two or more attempts, so a single answer is never treated as a trend." : "Your recent topic attempts have not met the weakness threshold."} action={<Button variant="outline" onClick={() => setLocation("/practice")}>Continue practice <ArrowRight size={14} /></Button>} />}</Panel><aside className="insight-card"><span className="panel-meta">HOW TO READ THIS</span><h3>Patterns, not promises.</h3><p>Practice accuracy is computed from saved attempts. Topic suggestions require at least two attempts and under 70% accuracy. Counts reflect your saved account activity; they are not hiring or placement predictions.</p><div className="insight-foot"><Activity size={14} /> Personal activity only</div></aside></div>
+  </div>;
+}
